@@ -41,7 +41,8 @@ Not tested: the page in a native host.
 - Mapping keys by hand works, and so do the table in the Mapping settings and Reset: the original's editor waited for an answer
   that nobody gave. The buttons Layers and Apply are shown for By Key Layers instead of Mode To Mode.
 - Damaged states and files change nothing, and neither do scales without steps or with single steps above 128 or more than 1024 in all.
-- Chords end when Shift goes up also after they were moved, and the lowest key ends when the mouse goes up.
+- Chords end when Shift goes up also after they were moved, over any part of the editor and in edit mode, and when the page loses the
+  focus. The lowest key ends when the mouse goes up. Loading a state ends the keys held in the editor.
 - Repairs of what crashed: closing the settings while colours were edited, dialogs whose scale is gone after a state load.
 - Exports propose the scale's name as the file name, and the MIDI file isn't appended to an older one.
 - The editor draws only the keys that have changed, not the whole keyboard 30 times a second.

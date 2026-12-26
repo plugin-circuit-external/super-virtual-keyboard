@@ -844,6 +844,7 @@ void SvkPluginEditor::timerCallback()
 {
     processor.getMidiProcessor()->updateKeyboardStates();
     keyboard->repaintChangedKeys();
+    keyboard->modifierKeysChanged(ModifierKeys::currentModifiers); // it only hears of them while the mouse is over it
 
 #if SVK_WEB
     if (callOut == nullptr && heightBeforeCallOut > 0)

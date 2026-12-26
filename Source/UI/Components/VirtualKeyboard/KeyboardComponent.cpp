@@ -140,6 +140,7 @@ void Keyboard::reset()
 
 void Keyboard::initializeKeys(int size)
 {
+    releaseKeysOn();
     keys.clear();
 
     for (int i = 0; i < size; i++)
@@ -153,7 +154,10 @@ void Keyboard::initializeKeys(int size)
     keyColorsIndividual.resize(keys.size());
 
     keysOn = Array<int>();
-    keysByMouseTouch = Array<int>();
+
+    // No touch holds a key. An empty array would answer 0, which is a key
+    keysByMouseTouch.clearQuick();
+    keysByMouseTouch.insertMultiple(0, -1, 100);
 }
 
 //===============================================================================================
@@ -267,7 +271,7 @@ void Keyboard::mouseExit(const MouseEvent& e)
     if (uiModeSelected != UIMode::editMode)
     {
         int touchIndex = e.source.getIndex();
-        if (keysByMouseTouch[touchIndex] > 0)
+        if (keysByMouseTouch[touchIndex] >= 0)
         {
             Key* key = keys[keysByMouseTouch[touchIndex]];
 
@@ -582,6 +586,10 @@ void Keyboard::modifierKeysChanged(const ModifierKeys& modifiers)
             if (key != nullptr && !(key->isMouseOver() && key->isMouseButtonDownAnywhere()))
                 triggerKey(lastKeyClicked, false);
 
+        }
+        else
+        {
+            releaseKeysOn(); // a chord from before the edit mode
         }
     }
 
@@ -1304,6 +1312,12 @@ void Keyboard::allNotesOff()
     {
         triggerKey(i, false);
     }
+}
+
+void Keyboard::releaseKeysOn()
+{
+    const Array<int> held(keysOn);
+    triggerKeys(held, false, 0);
 }
 
 void Keyboard::isolateLastNote()

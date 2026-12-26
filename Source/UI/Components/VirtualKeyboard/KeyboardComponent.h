@@ -448,6 +448,11 @@ public:
         Turns all notes off with the selected midi channel
     */
     void allNotesOff();
+
+    /*
+        Ends the keys that were pressed here.
+    */
+    void releaseKeysOn();
     
     /*
         Turns all notes off except for the last one clicked.

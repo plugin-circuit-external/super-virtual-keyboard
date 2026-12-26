@@ -28,6 +28,8 @@
             if (["Shift", "Control", "Alt", "Meta"].includes(key))
                 canvas.dispatchEvent(new PointerEvent("pointermove", {...pointer, shiftKey, ctrlKey, altKey, metaKey}))
         })
+    // Another part of the host gets the keys from here on, so Shift would never go up
+    canvas.addEventListener("blur", () => canvas.dispatchEvent(new PointerEvent("pointermove", pointer)))
     startWebclapUI({
         canvas,
         moduleUrl: "ui.js",
