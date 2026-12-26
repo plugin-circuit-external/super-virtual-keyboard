@@ -12,24 +12,7 @@
 
 SvkPluginSettings::SvkPluginSettings()
 {
-    File settingsDirectory = factoryDefaultSettingsLocation;
-    ValueTree settingsLoad;
-         
-    if (settingsDirectory.isDirectory())
-    {
-        auto settingsFile = settingsDirectory.getChildFile(settingsFileName);
-        auto xml = parseXML(settingsFile);
-       
-        if (xml.get())
-        {
-            settingsLoad = ValueTree::fromXml(*(xml.get()));
-            restoreNode(settingsLoad);
-            DBG("Loaded these settings\n " + settingsLoad.toXmlString());
-        }
-        
-        // ??
-        // resetDirectories = true;
-    }
+    loadSettingsFile();
 
     if (currentSettingsLocation == File() || !currentSettingsLocation.exists())
     {
@@ -55,7 +38,23 @@ SvkPluginSettings::SvkPluginSettings()
 
 SvkPluginSettings::~SvkPluginSettings()
 {
+#if ! SVK_HEADLESS // which doesn't change them
     getSettingsNode(true);
+#endif
+}
+
+void SvkPluginSettings::loadSettingsFile()
+{
+    File settingsDirectory = factoryDefaultSettingsLocation;
+
+    if (settingsDirectory.isDirectory())
+    {
+        if (auto xml = parseXML(settingsDirectory.getChildFile(settingsFileName)))
+            restoreNode(ValueTree::fromXml(*xml));
+
+        // ??
+        // resetDirectories = true;
+    }
 }
 
 ValueTree SvkPluginSettings::getSettingsNode(bool writeSettings)
@@ -87,9 +86,11 @@ bool SvkPluginSettings::restoreNode(ValueTree pluginSettingsNodeIn)
     if (!pluginSettingsNodeIn.hasType(SvkProperty::globalSettingsNode))
         return false;
 
+#if ! (SVK_WEB || SVK_HEADLESS)
     currentSettingsLocation = File(pluginSettingsNodeIn[SvkProperty::settingsDirectory].toString());
     currentPresetLocation = File(pluginSettingsNodeIn[SvkProperty::presetDirectory].toString());
     currentModeLocation = File(pluginSettingsNodeIn[SvkProperty::modeDirectory].toString());
+#endif
 
     createPresetFolder = (bool)pluginSettingsNodeIn[SvkProperty::createPresetFolder];
     saveFactoryModes = (bool)pluginSettingsNodeIn[SvkProperty::saveFactoryModes];

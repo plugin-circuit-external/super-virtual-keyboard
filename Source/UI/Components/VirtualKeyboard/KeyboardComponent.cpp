@@ -71,8 +71,7 @@ void Keyboard::restoreNode(ValueTree pianoNodeIn, bool reinitializeKeys, bool re
         keyPositioner.setKeyPlacement(keyPlacementSelected);
         
         // safeguard
-        if (keySizeRatio < 0.01)
-            keySizeRatio = 0.25f;
+        keySizeRatio = keySizeRatio >= 0.01f ? jmin(keySizeRatio, 2.0f) : 0.25f;
         
         if (reinitializeKeys)
         {
@@ -286,6 +285,8 @@ void Keyboard::mouseExit(const MouseEvent& e)
 
 void Keyboard::mouseDown(const MouseEvent& e)
 {
+    modifierKeysChanged(e.mods); // keys that were pressed while something else had the focus
+
     Key* key = getKeyFromPositionMouseEvent(e);
     bool triggerNote = false;
 
@@ -425,7 +426,7 @@ void Keyboard::mouseUp(const MouseEvent& e)
         int touchIndex = e.source.getIndex();
         int keyIndex = keysByMouseTouch[touchIndex];
 
-        if (keyIndex > 0)
+        if (keyIndex >= 0)
         {
             Key* key = keys[keyIndex];
 
@@ -578,7 +579,7 @@ void Keyboard::modifierKeysChanged(const ModifierKeys& modifiers)
 
             Key* key = keys[lastKeyClicked];
 
-            if (!(key->isMouseOver() && key->isMouseButtonDownAnywhere()))
+            if (key != nullptr && !(key->isMouseOver() && key->isMouseButtonDownAnywhere()))
                 triggerKey(lastKeyClicked, false);
 
         }
@@ -1222,6 +1223,17 @@ void Keyboard::updateKeyColors(bool writeToNode)
     }
 }
 
+void Keyboard::repaintChangedKeys()
+{
+    for (auto* key : keys)
+    {
+        const int state = (key->isClicked ? 1 : 0) | (key->exPressed ? 2 : 0) | (key->isMouseOver() ? 4 : 0);
+
+        if (std::exchange(key->shownState, state) != state)
+            key->repaint();
+    }
+}
+
 void Keyboard::resetLayerColors()
 {
     keyColorsOrders.fill(Colour());
@@ -1296,13 +1308,11 @@ void Keyboard::allNotesOff()
 
 void Keyboard::isolateLastNote()
 {
-    if (lastKeyClicked >= 0 && lastKeyClicked < 128)
+    // Transposing may have moved it beyond the keyboard: then there is none to keep
+    for (int i = 0; i < keys.size(); i++)
     {
-        for (int i = 0; i < keys.size(); i++)
-        {
-            if (i != lastKeyClicked)
-                triggerKey(i, false);
-        }
+        if (i != lastKeyClicked)
+            triggerKey(i, false);
     }
 }
 
@@ -1506,6 +1516,7 @@ void Keyboard::handleNoteOn(MidiKeyboardState* source, int midiChannel, int midi
         keyOnColour = key->color.contrasting(0.75f);
 
     key->exInputColor = keyOnColour;
+    key->shownState = -1; // another channel may have another colour
     key->isDirty = true;
 
     hasDirtyKeys = true;

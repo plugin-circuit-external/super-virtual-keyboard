@@ -17,6 +17,8 @@ SvkMidiProcessor::SvkMidiProcessor(SvkState& stateIn)
     midiSettingsNode = ValueTree(SvkProperty::midiSettingsNode);
     midiMapNode = ValueTree(SvkProperty::midiMapNode);
     midiDeviceNode = ValueTree(SvkProperty::midiDeviceSettingsNode);
+    midiDeviceNode.setProperty(SvkProperty::midiInputName, "", nullptr); // as after restoring it
+    midiDeviceNode.setProperty(SvkProperty::midiOutputName, "", nullptr);
     
     midiInputFilter.reset(new MidiFilter());
     midiInputRemap.reset(new MidiFilter());
@@ -27,13 +29,6 @@ SvkMidiProcessor::SvkMidiProcessor(SvkState& stateIn)
     
     originalKeyboardState.reset(new MidiKeyboardState());
     remappedKeyboardState.reset(new MidiKeyboardState());
-
-    startTime = Time::getMillisecondCounterHiRes();
-
-    // Create all-notes-off buffer
-    for (int i = 0; i < 128; i++)
-        for (int ch = 1; ch <= 16; ch++)
-            allNotesOffBuffer.addEvent(MidiMessage::noteOff(ch, i), ch * 16 + i);
 }
 
 SvkMidiProcessor::~SvkMidiProcessor()
@@ -371,7 +366,7 @@ void SvkMidiProcessor::updateNoteTransposition()
         else
             currentNoteShift += periodShift * mode2->getScaleSize();
     }
-    // TODO: handle sustained notes
+    router.setShift(currentNoteShift);
 }
 
 //void SvkMidiProcessor::setRetuneOn(bool retuneOn)
@@ -418,6 +413,7 @@ void SvkMidiProcessor::setInputRemap(Array<int> mapIn, bool updateNode)
 void SvkMidiProcessor::setInputRemap(NoteMap mapIn, bool updateNode)
 {
     midiInputRemap->setNoteMap(mapIn);
+    router.setMap(mapIn.getValues());
 
     if (updateNode)
     {
@@ -466,91 +462,50 @@ void SvkMidiProcessor::setMappingHelper(MappingHelper* helperIn)
 
 //==============================================================================
 
-void SvkMidiProcessor::processMidi(MidiBuffer &midiMessages)
+void SvkMidiProcessor::processMidi(MidiBuffer &midiMessages, int numSamples)
 {
-    // TODO: handle note offs if period/transpose is changed before note offs
-    
     // Combine external inputs
-    midiMessages.addEvents(externalInputBuffer, 0, numInputMsgs, 0);
-    externalInputBuffer.clear();
-    numInputMsgs = 0;
-
-    // Process external input
-    MidiBuffer combinedMessages;
-    MidiMessage msg;
-    int midiNote;
-    
-    // Add external input into queue
-    for (auto msgData : midiMessages)
+    if (numInputMsgs > 0)
     {
-        msg = msgData.getMessage();
-
-        if (msg.isNoteOnOrOff())
-        {
-            midiNote = msg.getNoteNumber();
-
-            if ((int)midiMapNode[SvkProperty::mappingMode] == 3)
-            {
-                if (mappingHelper->isWaitingForKeyInput())
-                {
-                    MessageManagerLock lock;
-                    mappingHelper->mapPreparedKeyToNote(midiNote, false);
-                    originalKeyboardState->processNextMidiEvent(msg);
-                    continue;
-                }
-            }
-
-            if (isInputFiltered)
-            {
-                midiNote = midiInputFilter->getNoteRemapped(midiNote);
-            }
-
-            originalKeyboardState->processNextMidiEvent(msg);
-
-            if (isInputRemapped)
-            {
-                midiNote = midiInputRemap->getNoteRemapped(midiNote);
-            }
-
-            msg.setNoteNumber(midiNote);
-            remappedKeyboardState->processNextMidiEvent(msg);
-        }
-
-        combinedMessages.addEvent(msg, msgData.samplePosition);
+        midiMessages.addEvents(externalInputBuffer, 0, numInputMsgs, 0);
+        externalInputBuffer.clear();
+        numInputMsgs = 0;
     }
 
-    // Output Filtering on all MIDI events
-    for (auto msgData : svkBuffer)
-    {
-        if (!msgData.numBytes)
-            continue;
-
-        msg = msgData.getMessage();
-
-        // Process transpositions
-        if (msg.isNoteOnOrOff())
-        {
-            midiNote = msg.getNoteNumber() + currentNoteShift;
-
-            if (isOutputFiltered)
-            {
-                midiNote = midiOutputFilter->getNoteRemapped(midiNote);
-            }
-
-            if (midiNote < 0 || midiNote > 127)
-                continue;
-
-            msg.setNoteNumber(midiNote);
-        }
-
-        combinedMessages.addEvent(msg, msgData.samplePosition);
-    }
-
-    svkBuffer.clear();
-    numSvkMsgs = 0;
-
-    midiMessages.swapWith(combinedMessages);
+    router.process(midiMessages, numSamples);
     sendBufferToOutputs(midiMessages);
+}
+
+void SvkMidiProcessor::updateKeyboardStates()
+{
+    const auto held = router.getHeld();
+
+    const auto update = [](MidiKeyboardState& keyboardState, int note, uint16 before, uint16 now)
+    {
+        for (int channel = 1; channel <= 16; channel++)
+        {
+            const auto bit = 1 << (channel - 1);
+
+            if ((now & bit) && !(before & bit))
+                keyboardState.noteOn(channel, note, 1.0f);
+            else if ((before & bit) && !(now & bit))
+                keyboardState.noteOff(channel, note, 0.0f);
+        }
+    };
+
+    for (int note = 0; note < 128; note++)
+    {
+        const auto before = std::exchange(heldNotes.original[(size_t) note], held.original[(size_t) note]);
+        const auto now = held.original[(size_t) note];
+
+        if ((now & ~before) && state.getMappingMode() == MappingMode::Manual
+            && mappingHelper != nullptr && mappingHelper->isWaitingForKeyInput())
+            mappingHelper->mapPreparedKeyToNote(note, false);
+
+        update(*originalKeyboardState, note, before, now);
+        update(*remappedKeyboardState, note, std::exchange(heldNotes.remapped[(size_t) note], held.remapped[(size_t) note]),
+               held.remapped[(size_t) note]);
+    }
 }
 
 void SvkMidiProcessor::sendMsgToOutputs(const MidiMessage& msg)
@@ -569,13 +524,7 @@ void SvkMidiProcessor::sendBufferToOutputs(const MidiBuffer& bufferToSend)
 
 void SvkMidiProcessor::allNotesOff()
 {
-    auto events = MidiBuffer::Iterator(allNotesOffBuffer);
-    MidiMessage msg;
-    int smplNum;
-    while (events.getNextEvent(msg, smplNum))
-    {
-        externalInputBuffer.addEvent(msg, numInputMsgs++);
-    }
+    router.releaseAll();
 }
 
 //==============================================================================
@@ -637,6 +586,13 @@ void SvkMidiProcessor::midiChannelOutChanged(int channel)
     midiChannelOut = jlimit(1, 16, channel);
 }
 
+// Edited in the settings or by mapping a key
+void SvkMidiProcessor::inputMappingChanged(const NoteMap* inputNoteMap)
+{
+    if (*inputNoteMap != *midiInputRemap->getNoteMap())
+        setInputRemap(NoteMap(*inputNoteMap), false);
+}
+
 void SvkMidiProcessor::midiInputDeviceChanged(MidiDeviceInfo deviceInfo)
 {
     setMidiInput(deviceInfo.identifier);
@@ -684,16 +640,22 @@ void SvkMidiProcessor::parameterChanged(const String& paramID, float newValue)
 
 void SvkMidiProcessor::handleNoteOn(MidiKeyboardState* source, int midiChannel, int midiNoteNumber, float velocity)
 {
-    MidiMessage msg = MidiMessage::noteOn(midiChannelOut, midiNoteNumber, velocity);
-    msg.setTimeStamp(Time::getMillisecondCounterHiRes() - startTime);
-    svkBuffer.addEvent(msg, numSvkMsgs++);
+    playKey(true, midiNoteNumber, velocity);
 }
 
 void SvkMidiProcessor::handleNoteOff(MidiKeyboardState* source, int midiChannel, int midiNoteNumber, float velocity)
 {
-    MidiMessage msg = MidiMessage::noteOff(midiChannelOut, midiNoteNumber, velocity);
-    msg.setTimeStamp(Time::getMillisecondCounterHiRes() - startTime);
-    svkBuffer.addEvent(msg, numSvkMsgs++);
+    playKey(false, midiNoteNumber, velocity);
+}
+
+void SvkMidiProcessor::playKey(bool isNoteOn, int midiNoteNumber, float velocity)
+{
+    const auto velocityByte = MidiMessage::floatValueToMidiByte(velocity);
+
+    if (onKeyPlayed)
+        onKeyPlayed(isNoteOn, midiChannelOut, midiNoteNumber, velocityByte);
+    else
+        router.playKey(isNoteOn, midiChannelOut, midiNoteNumber, velocityByte);
 }
 
 void SvkMidiProcessor::handleIncomingMidiMessage(MidiInput* source, const MidiMessage& msg)

@@ -99,7 +99,7 @@ public:
         if (mappingNode.hasProperty(SvkProperty::kbmFileLocation) && File::isAbsolutePath(mappingNode[SvkProperty::kbmFileLocation].toString()))
             initialDirectory = File(mappingNode[SvkProperty::kbmFileLocation]);
 
-        chooser = std::make_unique<FileChooser>("Save KBM file...", initialDirectory, "*.kbm");
+        chooser = std::make_unique<FileChooser>("Save KBM file...", initialDirectory.getChildFile("Map to " + File::createLegalFileName(outputMode.getName()) + ".kbm"), "*.kbm");
 
         chooser->launchAsync(FileBrowserComponent::FileChooserFlags::saveMode | FileBrowserComponent::FileChooserFlags::warnAboutOverwriting, [this](const FileChooser& fc)
         {

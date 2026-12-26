@@ -135,8 +135,10 @@ private:
 
     StringArray panelNames =
     {
-        "General"
-        , "Midi"
+#if ! SVK_WEB // folders
+        "General",
+#endif
+        "Midi"
         , "Keyboard"
         , "Mapping"
         , "Colors"

@@ -388,6 +388,11 @@ public:
     void updateKeyColors(bool writeToNode = true);
 
     /*
+        Repaints the keys that are pressed, released or under the mouse since the last call.
+    */
+    void repaintChangedKeys();
+
+    /*
         Resets the color of all the keys in the given order to the current order color.
     */
     void resetLayerColors();

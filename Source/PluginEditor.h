@@ -92,6 +92,7 @@ public:
     void keyMappingStatusChanged(int keyNumber, bool preparedToMap) override;
 
     void keyMapConfirmed(int keyNumber, int midiNote) override;
+    void mappingEditorChanged(NoteMap& newMapping) override;
 
     //void mappingChanged(NoteMap&) override;
 
@@ -139,6 +140,8 @@ public:
     void updateRootNoteLabels();
 
     //==============================================================================
+
+    void showCallOut(std::unique_ptr<Component> content, Rectangle<int> area);
 
     void showModeInfo();
 
@@ -199,6 +202,8 @@ private:
     MapByOrderDialog* mapByOrderDialog;
     ExportKbmDialog* exportKbmDialog;
     ExportReaperDialog* exportReaperDialog;
+    Component::SafePointer<CallOutBox> callOut; // the open dialog
+    int heightBeforeCallOut = 0, heightWithCallOut = 0; // see showCallOut()
 
     // Held as a member so it outlives the async file chooser it launches.
     std::unique_ptr<AbletonMidiWriter> abletonWriter;

@@ -92,6 +92,19 @@ public:
     */
     bool resetToSavedPreset(bool sendChangeMessage);
 
+    /*
+        Copies a mode's file into the folder of the user's modes, unless it is there, and reads the folder again
+    */
+    void keepUserMode(File fileIn);
+
+    /*
+        Reads the factory modes and the folder of the user's modes
+    */
+    void reloadModeLibrary() { initializeModePresets(); }
+
+    // The id that handleModeSelection() takes for the custom mode, beyond those of the menu
+    static constexpr int customModeId = 1 << 24;
+
     static ValueTree parseNodeFile(File fileIn);
     static ValueTree parseModeFile(File fileIn);
     static ValueTree parsePresetFile(File fileIn);

@@ -378,6 +378,10 @@ SvkPluginEditor::~SvkPluginEditor()
 {
     svkState.removePresetListener(this);
     processor.removePresetManagerListener(this);
+    processor.getMidiProcessor()->setMappingHelper(nullptr);
+
+    if (callOut != nullptr)
+        delete callOut.getComponent();
     minimalViewExitBtn = nullptr;
     settingsButton = nullptr;
     menuButton = nullptr;
@@ -838,7 +842,17 @@ void SvkPluginEditor::changeListenerCallback(ChangeBroadcaster* source)
 
 void SvkPluginEditor::timerCallback()
 {
-    keyboard->repaint();
+    processor.getMidiProcessor()->updateKeyboardStates();
+    keyboard->repaintChangedKeys();
+
+#if SVK_WEB
+    if (callOut == nullptr && heightBeforeCallOut > 0)
+    {
+        if (getHeight() == heightWithCallOut)
+            setSize(getWidth(), heightBeforeCallOut);
+        heightBeforeCallOut = 0;
+    }
+#endif
 }
 
 //==============================================================================
@@ -854,6 +868,11 @@ void SvkPluginEditor::modeLibraryUpdated(const PopupMenu& menu)
 void SvkPluginEditor::presetReloaded(SvkState& stateIn)
 {
     DBG("UI LOADING PRESET");
+
+    // It shows modes that are gone
+    if (callOut != nullptr)
+        callOut->dismiss();
+
     loadPreset(stateIn);
 }
 
@@ -900,6 +919,9 @@ void SvkPluginEditor::modeViewedChanged(const Mode* modeIn, int selectorNumber, 
 void SvkPluginEditor::inputMappingChanged(const NoteMap* inputNoteMap)
 {
     keyboard->setInputNoteMap(inputNoteMap);
+
+    if (mappingHelper != nullptr)
+        mappingHelper->resetMapping(*inputNoteMap, false);
 }
 
 void SvkPluginEditor::customModeChanged(const Mode* newCustomMode)
@@ -990,6 +1012,11 @@ void SvkPluginEditor::keyMapConfirmed(int keyNumber, int midiNote)
 //}
 
 //==============================================================================
+
+void SvkPluginEditor::mappingEditorChanged(NoteMap& newMapping)
+{
+    processor.setMidiInputMap(newMapping, true);
+}
 
 VirtualKeyboard::Keyboard* SvkPluginEditor::getKeyboard()
 {
@@ -1090,6 +1117,7 @@ void SvkPluginEditor::setMappingMode(MappingMode mappingModeId, NotificationType
         if (mappingHelper.get())
         {
             mappingHelper->removeListener(this);
+            processor.getMidiProcessor()->setMappingHelper(nullptr);
             mappingHelper = nullptr;
             mapManualStatus->setText(noKeySelectedTrans, sendNotification);
         }
@@ -1102,7 +1130,7 @@ void SvkPluginEditor::setMappingStyleId(MappingStyle idIn, NotificationType noti
 {
     mapStyleBox->setSelectedId((int)idIn, notify);
 
-    if (idIn == MappingStyle::ModeToMode && mapModeBox->getSelectedId() == (int)MappingMode::Auto + 1)
+    if (idIn == MappingStyle::ModeByOrder && mapModeBox->getSelectedId() == (int)MappingMode::Auto + 1)
     {
         mapOrderEditBtn->setVisible(true);
         mapApplyBtn->setVisible(true);
@@ -1129,17 +1157,31 @@ void SvkPluginEditor::updateRootNoteLabels()
 
 //==============================================================================
 
+void SvkPluginEditor::showCallOut(std::unique_ptr<Component> content, Rectangle<int> area)
+{
+#if SVK_WEB // the page can't show anything beyond the editor, which grows as long as the dialog is open
+    const int heightNeeded = content->getHeight() + 40;
+    if (getHeight() < heightNeeded && heightBeforeCallOut == 0)
+    {
+        heightBeforeCallOut = getHeight();
+        setSize(getWidth(), heightNeeded);
+        heightWithCallOut = getHeight();
+    }
+#endif
+    callOut = &CallOutBox::launchAsynchronously(std::move(content), area, nullptr);
+}
+
 void SvkPluginEditor::showModeInfo()
 {
     modeInfo  = new ModeInfoDialog(processor.getState().getModeViewed());
     modeInfo->addChangeListener(this);
-    CallOutBox::launchAsynchronously(std::unique_ptr<Component>(modeInfo), scaleTextBox->getScreenBounds(), nullptr);
+    showCallOut(std::unique_ptr<Component>(modeInfo), scaleTextBox->getScreenBounds());
 }
 
 void SvkPluginEditor::showMapOrderEditDialog()
 {
     mapByOrderDialog = new MapByOrderDialog(processor.getModeMapper(), processor.getState().getMode1(), processor.getState().getMode2());
-    CallOutBox::launchAsynchronously(std::unique_ptr<Component>(mapByOrderDialog), mapStyleBox->getScreenBounds(), nullptr);
+    showCallOut(std::unique_ptr<Component>(mapByOrderDialog), mapStyleBox->getScreenBounds());
 }
 
 void SvkPluginEditor::showExportKbmDialog()
@@ -1150,7 +1192,7 @@ void SvkPluginEditor::showExportKbmDialog()
         *processor.getState().getMode1(),
         *processor.getState().getMode2(),
         *mapper);
-    CallOutBox::launchAsynchronously(std::unique_ptr<Component>(exportKbmDialog), menuButton->getScreenBounds(), nullptr);
+    showCallOut(std::unique_ptr<Component>(exportKbmDialog), menuButton->getScreenBounds());
 }
 
 void SvkPluginEditor::showExportReaperDialog()
@@ -1158,7 +1200,7 @@ void SvkPluginEditor::showExportReaperDialog()
     exportReaperDialog = new ExportReaperDialog(
         processor.getState().getModeViewed(),
         processor.getPluginSettings());
-    CallOutBox::launchAsynchronously(std::unique_ptr<Component>(exportReaperDialog), menuButton->getScreenBounds(), nullptr);
+    showCallOut(std::unique_ptr<Component>(exportReaperDialog), menuButton->getScreenBounds());
 }
 
 void SvkPluginEditor::showMainMenu()
@@ -1192,8 +1234,8 @@ void SvkPluginEditor::showMainMenu()
 
 void SvkPluginEditor::showAboutDialog()
 {
-    CallOutBox::launchAsynchronously(std::make_unique<AboutDialog>(),
-        menuButton->getScreenBounds(), nullptr);
+    showCallOut(std::make_unique<AboutDialog>(),
+        menuButton->getScreenBounds());
 }
 
 void SvkPluginEditor::setMinimalView(bool shouldBeMinimal)
@@ -1288,6 +1330,9 @@ void SvkPluginEditor::showSettingsDialog()
 
 void SvkPluginEditor::hideSettings()
 {
+    if (isColorEditing) // while its panel is there
+        endColorEditing();
+
     settingsContainer->removeListener(this);
     settingsContainer->setVisible(false);
     //preset.removePresetManagerListener(settingsContainer.get());
@@ -1297,9 +1342,6 @@ void SvkPluginEditor::hideSettings()
 
     settingsPanelOpen = false;
     //processor.getPluginEditorNode().setProperty(SvkProperty::settingsOpen, false, nullptr);
-
-    if (isColorEditing)
-        endColorEditing();
 
     // Restore the min height before shrinking, otherwise the constrainer clamps
     // the editor back up to the settings-open minimum.

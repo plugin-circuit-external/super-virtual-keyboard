@@ -15,6 +15,7 @@
 #include "./Structures/MidiFilter.h"
 #include "./Structures/Mode.h"
 #include "./Structures/MappingHelper.h"
+#include "NoteRouter.h"
 
 class SvkMidiProcessor : public MidiInputCallback,
                          public MidiKeyboardStateListener,
@@ -113,7 +114,18 @@ public:
     void resetInputMap(bool updateNode=true);
     void resetOutputFilter(bool updateNode=true);
     
-    void processMidi(MidiBuffer& midiMessages);
+    void processMidi(MidiBuffer& midiMessages, int numSamples);
+
+    /*
+        Brings the keyboard states up to date with the notes that the audio thread has seen
+        and maps a note to the key that waits for it. Message thread, from the editor's timer.
+    */
+    void updateKeyboardStates();
+
+    NoteRouter& getNoteRouter() { return router; }
+
+    // Gets the notes played on the virtual keyboard instead of the audio thread, for an editor whose processor runs elsewhere
+    std::function<void(bool isNoteOn, int midiChannel, int midiNoteNumber, uint8 velocity)> onKeyPlayed;
     //MidiBuffer convertToMPE(const MidiBuffer& bufferToConvert);
     
     void sendMsgToOutputs(const MidiMessage& msgToSend);
@@ -134,6 +146,7 @@ public:
     void mpePitchbendRangeChanged(int steps) override;
     void globalPitchbendRangeChanged(int steps) override;
     void midiChannelOutChanged(int channel) override;
+    void inputMappingChanged(const NoteMap* inputNoteMap) override;
     void midiInputDeviceChanged(MidiDeviceInfo deviceInfo) override;
     void midiOutputDeviceChanged(MidiDeviceInfo deviceInfo) override;
 
@@ -143,6 +156,8 @@ public:
     void handleIncomingMidiMessage(MidiInput* source, const MidiMessage& msg) override;
 
 private:
+
+    void playKey(bool isNoteOn, int midiNoteNumber, float velocity);
 
     SvkState& state;
 
@@ -155,17 +170,15 @@ private:
     String inputSelected = "";
     String outputSelected = "";
 
-    double startTime;
+    NoteRouter router;
+    NoteRouter::Held heldNotes; // as the keyboard states have them
 
     MidiBuffer externalInputBuffer;
     int numInputMsgs = 0;
 
-    MidiBuffer svkBuffer;
-    int numSvkMsgs = 0;
 
-    MidiBuffer allNotesOffBuffer;
 
-    Mode* modeViewed;
+    Mode* modeViewed = nullptr;
     //Mode* mode1;
     //Mode* mode2;
 
@@ -186,7 +199,7 @@ private:
     std::unique_ptr<MidiFilter> midiInputRemap;
     std::unique_ptr<MidiFilter> midiOutputFilter;
 
-    MappingHelper* mappingHelper;
+    MappingHelper* mappingHelper = nullptr;
 
     int mpePitchbendTrackingMode = 0;
     int mpePressureTrackingMode = 0;

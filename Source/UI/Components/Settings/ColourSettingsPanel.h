@@ -49,7 +49,7 @@ private:
 
     void changeListenerCallback(ChangeBroadcaster* source) override
     {
-        FocusableComponent* focussed = dynamic_cast<FocusableComponent*>(currentFocus);
+        FocusableComponent* focussed = dynamic_cast<FocusableComponent*>(currentFocus.getComponent());
 
         if (focussed)
             focussed->performFocusFunction(getCurrentColour().toString());

@@ -85,13 +85,8 @@ Mode::Mode(ValueTree modeNodeIn, bool copyNode)
         steps = parseIntStringToArray(stepsString);
         ordersDefault = unfoldStepsToOrders(steps);
         
-        scaleSize = modeNode[SvkProperty::scaleSize];
-        if (scaleSize == 0)
-            scaleSize = ordersDefault.size();
-        
-        modeSize = modeNode[SvkProperty::modeSize];
-        if (modeSize == 0)
-            modeSize = steps.size();
+        scaleSize = ordersDefault.size();
+        modeSize = steps.size();
     
         family = modeNode[SvkProperty::family];
         if (family == "")
@@ -140,13 +135,8 @@ void Mode::restoreNode(ValueTree nodeIn, bool useNodeRoot)
         steps = parseIntStringToArray(stepsString);
         ordersDefault = unfoldStepsToOrders(steps);
         
-        scaleSize = modeNode[SvkProperty::scaleSize];
-        if (scaleSize == 0)
-            scaleSize = ordersDefault.size();
-        
-        modeSize = modeNode[SvkProperty::modeSize];
-        if (modeSize == 0)
-            modeSize = steps.size();
+        scaleSize = ordersDefault.size();
+        modeSize = steps.size();
         
         family = modeNode[SvkProperty::family];
         if (family == "")
@@ -174,10 +164,16 @@ bool Mode::isValidMode(ValueTree nodeIn)
     String steps = nodeIn.getProperty(SvkProperty::stepString).toString();
     Array<int> stepsArray = Mode::parseIntStringToArray(steps);
 
-    int length = stepsArray.size();
-    int numDegrees = sumUpToIndex(stepsArray, length);
+    // Larger scales than the 128 notes of a keyboard work, too, but single steps have to fit on it
+    int numDegrees = 0;
+    for (auto step : stepsArray)
+    {
+        if (step < 0 || step > 128)
+            return false;
+        numDegrees += step;
+    }
 
-    return length > 0 && numDegrees <= 128;
+    return stepsArray.size() <= 1024 && numDegrees > 0 && numDegrees <= 1024;
 }
 
 

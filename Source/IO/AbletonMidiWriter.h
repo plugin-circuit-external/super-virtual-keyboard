@@ -42,13 +42,12 @@ public:
         if (!filename.endsWith(".mid"))
             filename += ".mid";
 
-        File fileOut = File::createTempFile(".mid");
-
         midiFile.clear();
         midiFile.addTrack(sequence);
         midiFile.setTicksPerQuarterNote(96);
         
-        File intendedFile = directory.getChildFile(filename);
+        File intendedFile(directory.getFullPathName() + File::getSeparatorString() + filename);
+        intendedFile.deleteFile(); // or it would be appended
         FileOutputStream stream(intendedFile);
         if (midiFile.writeTo(stream))
         {
@@ -64,6 +63,8 @@ public:
     {
         if (filename.length() == 0)
             filename = mode->getName();
+
+        filename = File::createLegalFileName(filename);
 
         if (!filename.endsWith(".mid"))
             filename += ".mid";

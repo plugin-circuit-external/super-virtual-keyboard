@@ -56,6 +56,7 @@ namespace VirtualKeyboard
         bool exPressed = false; // pressed by midi input
         Colour exInputColor; // for midi controller input, will use this color if it's opaque
         bool isDirty = true;
+        int shownState = 0; // clicked, pressed or under the mouse
 
         // Parameters
         String pitchName = "";

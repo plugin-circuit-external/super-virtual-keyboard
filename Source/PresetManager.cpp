@@ -9,14 +9,17 @@
 */
 
 #include "PresetManager.h"
-#include <BinaryData.h>
+#if ! SVK_HEADLESS
+ #include <BinaryData.h>
+#endif
 
 SvkPresetManager::SvkPresetManager(SvkState& stateIn, ValueTree pluginSettingsNodeIn)
     : state(stateIn)
 {
     pluginSettingsNode = pluginSettingsNodeIn;
+#if ! SVK_HEADLESS // the editor's library
     initializeModePresets();
-    
+#endif
 
     //loadPreset(SvkPreset::getDefaultPreset().getPresetNode(), false);
 }
@@ -93,19 +96,19 @@ void SvkPresetManager::handleModeSelection(int selectorNumber, int idIn)
 
     ValueTree modeSelected;
     
-    if (modeLibraryIndex < numSortedModes)
+    if (idIn != customModeId && modeLibraryIndex < numSortedModes)
     {
         modeSelected = getModeInLibrary(modeLibraryIndex).createCopy();
     }
-    else if (userModesIndex < loadedUserModes.size())
+    else if (idIn != customModeId && userModesIndex < loadedUserModes.size())
     {
         modeSelected = loadedUserModes[userModesIndex].createCopy();
     }
-    else if (favIdx < favoriteModes.size())
+    else if (idIn != customModeId && favIdx < favoriteModes.size())
     {
         modeSelected = favoriteModes[favIdx].createCopy();
     }
-    else if (slotIdx < state.getNumSlotsInUse())
+    else if (idIn != customModeId && slotIdx < state.getNumSlotsInUse())
     {
         // Currently the only way to switch a selector's mode slot pointer
         modeSelected = ValueTree();
@@ -198,9 +201,29 @@ ValueTree SvkPresetManager::parseNodeFile(File fileIn)
         return ValueTree();
     
     std::unique_ptr<XmlElement> xml = parseXML(fileIn);
-    nodeRead = ValueTree::fromXml(*(xml.get()));
+    if (xml != nullptr)
+        nodeRead = ValueTree::fromXml(*(xml.get()));
 
     return nodeRead;
+}
+
+void SvkPresetManager::keepUserMode(File fileIn)
+{
+    File modeDirectory(pluginSettingsNode[SvkProperty::modeDirectory].toString());
+
+    for (auto known : modeDirectory.findChildFiles(File::findFiles, true, "*.svk"))
+        if (known.hasIdenticalContentTo(fileIn))
+            return;
+
+    // getChildFile() takes a name that starts with "~" for an absolute path
+    String name = File::createLegalFileName(fileIn.getFileNameWithoutExtension()).substring(0, 120).trim();
+    String path = modeDirectory.getFullPathName() + File::getSeparatorString() + (name.isEmpty() ? "Untitled" : name);
+    File target(path + ".svk");
+    for (int i = 2; target.exists(); i++)
+        target = File(path + " (" + String(i) + ").svk");
+
+    if (modeDirectory.createDirectory().wasOk() && fileIn.copyFileTo(target))
+        initializeModePresets();
 }
 
 ValueTree SvkPresetManager::parseModeFile(File fileIn)
@@ -255,6 +278,7 @@ void SvkPresetManager::initializeModePresets()
 
 void SvkPresetManager::createFactoryModes()
 {
+#if ! SVK_HEADLESS
     loadedFactoryModes.clear();
 
     const char* factoryModes = BinaryData::FactoryModes_txt;
@@ -285,6 +309,7 @@ void SvkPresetManager::createFactoryModes()
     }
 
     DBG("Amt of factory modes: " + String(loadedFactoryModes.size()));
+#endif
 }
 
 void SvkPresetManager::loadModeDirectory()
@@ -302,9 +327,9 @@ void SvkPresetManager::loadModeDirectory()
         while (filesToLoad.size() > 0)
         {
             xml = parseXML(filesToLoad.removeAndReturn(0));
-            modeNodeIn = ValueTree::fromXml(*(xml.get()));
+            modeNodeIn = xml != nullptr ? ValueTree::fromXml(*(xml.get())) : ValueTree();
 
-            if (modeNodeIn.hasType(SvkProperty::modePresetNode))
+            if (modeNodeIn.hasType(SvkProperty::modePresetNode) && Mode::isValidMode(modeNodeIn))
             {
                 addAndSortMode(modeNodeIn);
 

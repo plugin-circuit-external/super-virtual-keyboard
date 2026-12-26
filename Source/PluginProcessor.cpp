@@ -8,7 +8,9 @@
   ==============================================================================
 */
 
-#include "PluginEditor.h"
+#if ! SVK_HEADLESS
+ #include "PluginEditor.h"
+#endif
 #include "PluginProcessor.h"
 
 //==============================================================================
@@ -46,6 +48,9 @@ SvkAudioProcessor::SvkAudioProcessor() :
 
     buildFactoryDefaultState();
     buildUserDefaultState();
+
+    // Connects the mapper and the MIDI processor with the state, or what is set there isn't saved until a state has been loaded
+    revertToSavedPreset(false, false);
 }
 
 SvkAudioProcessor::~SvkAudioProcessor()
@@ -121,6 +126,11 @@ void SvkAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     sendChangeMessage();
 }
 
+void SvkAudioProcessor::reset()
+{
+    midiProcessor->allNotesOff();
+}
+
 void SvkAudioProcessor::releaseResources()
 {
     midiProcessor->allNotesOff();
@@ -142,7 +152,7 @@ void SvkAudioProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& mi
     for (auto i = getTotalNumInputChannels(); i < getTotalNumOutputChannels(); ++i)
         buffer.clear (i, 0, buffer.getNumSamples());
     
-    midiProcessor->processMidi(midiMessages);
+    midiProcessor->processMidi(midiMessages, buffer.getNumSamples());
 }
 
 //==============================================================================
@@ -153,7 +163,11 @@ bool SvkAudioProcessor::hasEditor() const
 
 AudioProcessorEditor* SvkAudioProcessor::createEditor()
 {
+#if SVK_HEADLESS
+    return nullptr;
+#else
     return new SvkPluginEditor(*this);
+#endif
 }
 
 //==============================================================================
@@ -163,7 +177,7 @@ void SvkAudioProcessor::getStateInformation (MemoryBlock& destData)
     // You could do that either as raw data, or use the XML or ValueTree classes
     // as intermediaries to make it easy to save and load complex data.
     
-    MemoryOutputStream memOut(destData, true);
+    MemoryOutputStream memOut(destData, false);
     auto pluginStateNode = buildStateValueTree();
 
     // svkValueTree.state is the svkParentNode wrapper that recallState() expects:
@@ -295,8 +309,8 @@ bool SvkAudioProcessor::loadPreset(ValueTree presetNodeIn, bool sendChangeSignal
     if (presetNodeIn.hasType(SvkProperty::presetNode))
     {
         DBG("Loading Preset:" + presetNodeIn.toXmlString());
-        svkState.restoreFromNode(presetNodeIn, sendChangeSignal);
-        svkState.commitPreset();
+        if (svkState.restoreFromNode(presetNodeIn, sendChangeSignal))
+            svkState.commitPreset();
         return true;
     }
 
@@ -713,9 +727,14 @@ void SvkAudioProcessor::setMidiOutputMap(NoteMap noteMapIn, bool updateNode)
 
 void SvkAudioProcessor::setModeCustom(String stepsIn, bool sendChangeMessage)
 {
+    ValueTree steps(SvkProperty::modePresetNode);
+    steps.setProperty(SvkProperty::stepString, stepsIn, nullptr);
+    if (!Mode::isValidMode(steps))
+        return;
+
     Mode custom = Mode(stepsIn, "Custom");
     svkState.setCustomMode(custom.getNode());
-    handleModeSelection(getModeSelectorViewed(), 999);
+    handleModeSelection(getModeSelectorViewed(), SvkPresetManager::customModeId);
     //if (sendChangeMessage)
     //    listeners.call(&Listener::customModeChanged, presetManager->getModeCustom());
 }
@@ -772,6 +791,7 @@ void SvkAudioProcessor::updateModeViewed(bool sendChange)
 {
     modeViewed = svkState.getModeBySelector(modeSelectorViewedNum);
     midiProcessor->setModeViewed(modeViewed);
+    midiProcessor->updateNoteTransposition(); // a period of the new mode may have another size
 
     if (sendChange)
         svkState.fireModeViewedChanged(modeViewed, modeSelectorViewedNum,
@@ -818,6 +838,7 @@ bool SvkAudioProcessor::saveModeViewedToFile()
 
 bool SvkAudioProcessor::loadModeFromFile()
 {
+#if ! SVK_HEADLESS
     chooser = std::make_unique<FileChooser>("Open Mode",  pluginSettings->getModePath(), "*.svk");
     
     chooser->launchAsync(FileBrowserComponent::FileChooserFlags::openMode | FileBrowserComponent::FileChooserFlags::canSelectFiles,
@@ -831,9 +852,13 @@ bool SvkAudioProcessor::loadModeFromFile()
                 {
                     svkState.addSlotAndSetSelection(getModeSelectorViewed(), modeTree);
                     onModeUpdate();
+#if SVK_WEB
+                    presetManager->keepUserMode(result); // nobody else can put files into the folder
+#endif
                 }
             }
         });
+#endif
 
     return true;
 }

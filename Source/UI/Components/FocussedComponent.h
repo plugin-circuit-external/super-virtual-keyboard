@@ -60,13 +60,13 @@ public:
 
     virtual void setComponentToFocusOn(Component* componentPtr)
     {
-        FocusableComponent* focusable = dynamic_cast<FocusableComponent*>(currentFocus);
+        FocusableComponent* focusable = dynamic_cast<FocusableComponent*>(currentFocus.getComponent());
         if (focusable)
             focusable->setNewFocusser(nullptr);
 
         currentFocus = componentPtr;
 
-        focusable = dynamic_cast<FocusableComponent*>(currentFocus);
+        focusable = dynamic_cast<FocusableComponent*>(currentFocus.getComponent());
         if (focusable)
             focusable->setNewFocusser(this);
     }
@@ -78,6 +78,6 @@ public:
 
 protected:
 
-    Component* currentFocus;
+    Component::SafePointer<Component> currentFocus;
     std::function<void(Component*, var)> focusserCallback;
 };

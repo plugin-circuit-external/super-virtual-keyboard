@@ -1,0 +1,12 @@
+title = "SuperVirtualKeyboard"
+description = "Keyboard for microtonal scales, which also maps the notes of an ordinary one to them"
+authors = ["Vincenzo Sicurella"]
+license = "Unlicense"
+homepage = "https://github.com/vsicurella/SuperVirtualKeyboard"
+# It has no parameters, the editor changes scales, colours and mappings in the state
+state_only = true
+
+[upstream]
+repository = "https://github.com/vsicurella/SuperVirtualKeyboard"
+commit = "3653ff7a7e97a5597fd4d7ee1343a11a9d871b9f"
+changes = "Built for WebAssembly, with the editor as a separate web module. The audio thread no longer allocates or waits, every note gets its note off, mapping keys by hand works."

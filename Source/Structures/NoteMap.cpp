@@ -45,7 +45,7 @@ NoteMap::NoteMap(Array<int> valuesIn, int nullValIn)
 }
 
 NoteMap::NoteMap(ValueTree noteMappingNode)
-    : NoteMap(noteMappingNode[SvkProperty::mappingSize], true, -1)
+    : NoteMap(jmin(128, (int)noteMappingNode[SvkProperty::mappingSize]), true, -1)
 {
     for (auto child : noteMappingNode)
     {
@@ -95,6 +95,9 @@ ValueTree NoteMap::getAsValueTree(Identifier parentNodeId, bool includeIdentitie
 
 void NoteMap::setValue(int keyNum, int valIn)
 {
+    if (!isPositiveAndBelow(keyNum, size) || valIn >= 65536)
+        return;
+
     int oldVal = values.getUnchecked(keyNum);
     
     if (oldVal >= 0)
@@ -135,11 +138,11 @@ int NoteMap::getSize()
 
 int NoteMap::getKey(int valIn)
 {
-    return keys.getUnchecked(valIn);
+    return isPositiveAndBelow(valIn, keys.size()) ? keys.getUnchecked(valIn) : nullVal;
 }
 int NoteMap::getValue(int keyNum)
 {
-    return values.getUnchecked(keyNum);
+    return isPositiveAndBelow(keyNum, size) ? values.getUnchecked(keyNum) : nullVal;
 }
 
 const Array<int>& NoteMap::getKeys() const

@@ -122,7 +122,7 @@ public:
 
     void saveAndClose()
     {
-        chooser = std::make_unique<FileChooser>("Save Reaper Note Names...", getDefaultDirectory(), "*.txt");
+        chooser = std::make_unique<FileChooser>("Save Reaper Note Names...", getDefaultDirectory().getChildFile("Reaper " + File::createLegalFileName(mode->getName()) + ".txt"), "*.txt");
 
         chooser->launchAsync(FileBrowserComponent::FileChooserFlags::saveMode | FileBrowserComponent::FileChooserFlags::warnAboutOverwriting,
             [this](const FileChooser& fc)

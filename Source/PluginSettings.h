@@ -23,8 +23,14 @@ class SvkPluginSettings
     const String modeSubDirectory     = "Modes";
 
     File factoryDefaultSettingsLocation   = File::getSpecialLocation(File::userApplicationDataDirectory).getChildFile(appFolderName);
+#if SVK_WEB || SVK_HEADLESS
+    // One folder for all, which the module keeps
+    File factoryDefaultPresetLocation     = factoryDefaultSettingsLocation.getChildFile(presetSubDirectory);
+    File factoryDefaultModeLocation       = factoryDefaultSettingsLocation.getChildFile(modeSubDirectory);
+#else
     File factoryDefaultPresetLocation     = File::getSpecialLocation(File::userDocumentsDirectory).getChildFile(appFolderName).getChildFile(presetSubDirectory);
     File factoryDefaultModeLocation       = File::getSpecialLocation(File::userDocumentsDirectory).getChildFile(appFolderName).getChildFile(modeSubDirectory);
+#endif
 
     File currentSettingsLocation;
     File currentPresetLocation;
@@ -45,6 +51,11 @@ public:
 
     ValueTree getSettingsNode(bool writeSettings=false);
     bool restoreNode(ValueTree pluginSettingsNodeIn);
+
+    /*
+        Reads the settings file again
+    */
+    void loadSettingsFile();
 
     String getSettingsPath();
     String getPresetPath();

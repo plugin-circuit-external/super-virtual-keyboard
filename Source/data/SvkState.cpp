@@ -117,6 +117,8 @@ bool SvkState::restoreFromNode(ValueTree presetNodeIn, bool sendChangeMessage)
     updateChild(midiProperties,         SvkProperty::midiSettingsNode);
     updateChild(mappingProperties,      SvkProperty::midiMapNode);
 
+    presetProperties.setProperty(SvkProperty::modeSelectorViewed, jlimit(0, 1, getModeSelectorViewed()), nullptr);
+
     // Rebuild in-memory mode slot objects from the updated tree.
     modeSlots->clear();
     slotNumbersInUse->clear();
@@ -128,7 +130,7 @@ bool SvkState::restoreFromNode(ValueTree presetNodeIn, bool sendChangeMessage)
 
         auto modeNode = slotNode.getChild(0); // mode data is the first (only) child of the slot node
         if (Mode::isValidMode(modeNode))
-            modeSlots->set(slotNum, new Mode(modeNode));
+            modeSlots->add(new Mode(modeNode)); // in the order of the nodes
     }
 
     // Restore custom mode from tree.
@@ -288,8 +290,7 @@ Mode* SvkState::getModeBySelector(int selectorNumber)
     int slotNumber = getSlotNumberBySelector(selectorNumber);
     if (isSlotNumberInUse(slotNumber))
     {
-        auto index = getSlotNumberIndex(slotNumber);
-        return getModeInSlot(index);
+        return getModeInSlot(slotNumber);
     }
 
     else if (slotNumber > MAX_MODE_SLOTS_INDEX)
@@ -382,7 +383,7 @@ int SvkState::setModeSlot(ValueTree modeNodeIn, int slotNumberIn, bool sendChang
         slotNode.setProperty(SvkProperty::modeSlotNumber, slotNumberIn, nullptr);
         slotNode.appendChild(modeNode, nullptr);
 
-        modeSlots->set(slotNumberIn, new Mode(modeNode));
+        modeSlots->set(slotIndex, new Mode(modeNode));
 
         if (slotNumbersInUse->indexOf(slotNumberIn) < 0)
             slotNumbersInUse->addUsingDefaultSort(slotNumberIn);
@@ -599,7 +600,7 @@ void SvkState::setKeyPlacementType(VirtualKeyboard::KeyPlacementType placementTy
 float SvkState::getKeySizeRatio() const
 {
     float ratio = (float)keyboardProperties[SvkProperty::pianoWHRatio];
-    return (ratio < 0.01f) ? 0.25f : ratio;
+    return (ratio >= 0.01f) ? jmin(ratio, 2.0f) : 0.25f;
 }
 
 void SvkState::setKeySizeRatio(float keyRatio)
@@ -657,9 +658,23 @@ bool SvkState::isValidPresetNode(ValueTree presetNodeIn)
 
     if (isValid)
     {
-        isValid *= presetNodeIn.getChildWithName(SvkProperty::modeSlotsNode).getNumChildren() > 0;
-            
-        // TODO: more checks?
+        // Every slot needs a mode and each of the two selectors a slot or the custom mode
+        Array<int> slotNumbers;
+        for (auto slot : presetNodeIn.getChildWithName(SvkProperty::modeSlotsNode))
+        {
+            int slotNumber = slot[SvkProperty::modeSlotNumber];
+            if (slotNumber < 0 || slotNumber > MAX_MODE_SLOTS_INDEX || slotNumbers.contains(slotNumber) || !Mode::isValidMode(slot.getChild(0)))
+                return false;
+            slotNumbers.add(slotNumber);
+        }
+
+        auto selectors = presetNodeIn.getChildWithName(SvkProperty::modeSelectorsNode);
+        bool hasCustomMode = Mode::isValidMode(presetNodeIn.getChildWithName(SvkProperty::modeCustomNode).getChild(0));
+        for (int i = 0; i < 2; i++)
+        {
+            int slotNumber = i < selectors.getNumChildren() ? (int)selectors.getChild(i)[SvkProperty::modeSlotNumber] : i;
+            isValid = isValid && (slotNumbers.contains(slotNumber) || (slotNumber > MAX_MODE_SLOTS_INDEX && hasCustomMode));
+        }
     }
 
     return isValid;

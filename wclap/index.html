@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>SuperVirtualKeyboard</title>
+    <style>
+        html, body { margin: 0; padding: 0; background: #323e44; overflow: hidden; }
+        canvas { display: block; outline: none; touch-action: none; }
+        #status { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+                  color: #c0c0c0; font: 13px/1.4 system-ui, sans-serif; pointer-events: none; }
+    </style>
+</head>
+<body>
+<canvas id="editor" width="16" height="16"></canvas>
+<div id="status">Loading SuperVirtualKeyboard…</div>
+<script src="webclap-ui.js"></script>
+<script>
+    // The plugin's webview page. Everything except the debug messages below is the generic kit.
+    const status = document.getElementById("status")
+    // The kit reports Shift, Ctrl and Alt only with the next movement of the mouse or another key. Here chords are held with
+    // Shift and end when it goes up.
+    const canvas = document.getElementById("editor")
+    let pointer = {clientX: 0, clientY: 0, buttons: 0}
+    for (const type of ["pointermove", "pointerdown", "pointerup"])
+        canvas.addEventListener(type, ({clientX, clientY, buttons}) => pointer = {clientX, clientY, buttons})
+    for (const type of ["keydown", "keyup"])
+        canvas.addEventListener(type, ({key, shiftKey, ctrlKey, altKey, metaKey}) => {
+            if (["Shift", "Control", "Alt", "Meta"].includes(key))
+                canvas.dispatchEvent(new PointerEvent("pointermove", {...pointer, shiftKey, ctrlKey, altKey, metaKey}))
+        })
+    startWebclapUI({
+        canvas,
+        moduleUrl: "ui.js",
+        factory: "createWebclapUI",
+        onReady: info => {
+            status.remove()
+            // For the test host's stats line. Sent as JSON, which hosts that only relay binary frames ignore.
+            window.parent.postMessage({webclapDebug: "ready", initMs: info.initMs, width: info.width, height: info.height}, "*")
+        },
+        onStats: stats => window.parent.postMessage({webclapDebug: "stats", stats}, "*"),
+        onError: message => {
+            if (status.isConnected) status.textContent = "Error: " + message
+            window.parent.postMessage({webclapDebug: "error", message}, "*")
+        }
+    })
+</script>
+</body>
+</html>
